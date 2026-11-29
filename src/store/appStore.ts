@@ -7,6 +7,7 @@ import { isDslrFile } from '../lib/dslrUtils'
 import { DEFAULT_DASHBOARD_SORT, type DashboardSort, type ProjectOpenedMap } from '../lib/dashboardSort'
 import { isMasterFlat, matchDarkFlats, matchMasters } from '../lib/calibration'
 import { applySharedFlats } from '../lib/sharedFlats'
+import { splitAnalysis } from '../lib/subAnalysis'
 import {
   EMPTY_BATCH, batchEnqueued, batchFinished,
   type AnalyzeProgress, type ImportBatch, type ScanProgress,
@@ -311,7 +312,11 @@ interface AppState {
   importBatch: ImportBatch
   scanProgress: ScanProgress | null
   analyzeProgress: AnalyzeProgress | null
+  /** Results of the current analysis version only; every view reads these. */
   subAnalysis: Record<string, SubAnalysisResult>
+  /** Results of an earlier analysis: never shown, kept so the app can ask
+   *  for those subs to be analysed again. */
+  outdatedSubAnalysis: Record<string, SubAnalysisResult>
   isAnalyzing: boolean
   previewQueue: PreviewQueueState
   weatherLat: number | null
@@ -400,6 +405,7 @@ export const useAppStore = create<AppState>((set) => ({
   scanProgress: null,
   analyzeProgress: null,
   subAnalysis: {},
+  outdatedSubAnalysis: {},
   isAnalyzing: false,
   previewQueue: { completed: 0, total: 0, active: false, bulkCompleted: 0, bulkTotal: 0, bulkActive: false },
   weatherLat: null,
@@ -556,14 +562,25 @@ export const useAppStore = create<AppState>((set) => ({
     projects: applySharedFlats(filterByPatterns(state.projects, parseExcludePatterns(patternsText)))
   })),
 
-  setSubAnalysis: (data) => set((state) => ({
-    subAnalysis: { ...state.subAnalysis, ...data }
-  })),
+  setSubAnalysis: (data) => set((state) => {
+    const { current, outdated } = splitAnalysis(data)
+    // A fresh result replaces the outdated one for the same sub.
+    const stillOutdated = { ...state.outdatedSubAnalysis, ...outdated }
+    for (const p of Object.keys(current)) delete stillOutdated[p]
+    return {
+      subAnalysis: { ...state.subAnalysis, ...current },
+      outdatedSubAnalysis: stillOutdated,
+    }
+  }),
 
   removeSubAnalysis: (paths) => set((state) => {
     const updated = { ...state.subAnalysis }
-    for (const p of paths) delete updated[p]
-    return { subAnalysis: updated }
+    const outdated = { ...state.outdatedSubAnalysis }
+    for (const p of paths) {
+      delete updated[p]
+      delete outdated[p]
+    }
+    return { subAnalysis: updated, outdatedSubAnalysis: outdated }
   }),
 
   setAnalyzing: (v) => set({ isAnalyzing: v, analyzeProgress: null }),

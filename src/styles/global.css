@@ -1132,6 +1132,7 @@ input, select, textarea {
 .asiair-source { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-muted); margin-bottom: 6px; min-width: 0; }
 .asiair-source code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asiair-hint { font-size: 12px; color: var(--color-warning); margin-bottom: 8px; }
+.analysis-outdated { font-size: 12px; color: var(--color-warning); cursor: help; white-space: nowrap; }
 .asiair-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .asiair-body > .wbpp-loading { border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 12px; }
 .asiair-grid select, .asiair-grid input[type='text'] { width: 100%; min-width: 0; }

@@ -5,6 +5,7 @@ import { isDslrFile } from './dslrUtils'
 import { moonInfo, separationDeg } from './ephemeris'
 import { nightDateFor, parseDateObs, sanitizeKeywordValue } from './nightDate'
 import { extractCoordinates } from './skymap'
+import { frameMetrics, verdictLabel } from './subAnalysis'
 
 // Headers store CCD-TEMP as float32 (-20.1 arrives as -20.1000003814697).
 const tempText = (c: number) => `${Math.round(c * 10) / 10 || 0} °C`
@@ -33,6 +34,8 @@ export interface FrameRow extends FileRef {
   moonAltDeg: number | null
   fwhm: number | null
   ecc: number | null
+  /** Why the analysis could not measure the frame ("Trailed"), else null. */
+  verdict: string | null
 }
 
 export interface NightNode {
@@ -157,14 +160,16 @@ export function buildExportTree(input: {
             moonAltDeg = m.alt
           }
           const a = subAnalysis[l.path]
+          const metrics = frameMetrics(a)
           return {
             ...ref(l),
             dateObs,
             moonSepDeg,
             moonIllum,
             moonAltDeg,
-            fwhm: a?.medianFwhm ?? null,
-            ecc: a?.medianEccentricity ?? null,
+            fwhm: metrics?.fwhm ?? null,
+            ecc: metrics?.ecc ?? null,
+            verdict: verdictLabel(a),
           }
         })
         const first = headers[s.lights[0].path] ?? s.lights[0].header ?? null
@@ -207,7 +212,7 @@ export function buildExportTree(input: {
       name: filter.name,
       keyword: sanitizeKeywordValue(filter.name),
       nights,
-      analyzed: nights.some((n) => n.frames.some((f) => f.fwhm !== null)),
+      analyzed: nights.some((n) => n.frames.some((f) => f.fwhm !== null || f.verdict !== null)),
     }
   })
   return disambiguateFilterKeywords(filters)
@@ -285,6 +290,11 @@ export function frameExclusion(row: FrameRow, settings: ExportSettings): string 
     !(settings.moonOnlyAboveHorizon && row.moonAltDeg !== null && row.moonAltDeg <= 0)
   ) {
     return `Moon ${Math.round(row.moonSepDeg)}°`
+  }
+  // A frame the analysis could not measure has no FWHM to compare, and is
+  // worse than any limit: a quality cutoff removes it.
+  if (row.verdict !== null && (settings.fwhmMax !== null || settings.eccMax !== null)) {
+    return row.verdict
   }
   if (settings.fwhmMax !== null && row.fwhm !== null && row.fwhm > settings.fwhmMax) {
     return `FWHM ${row.fwhm.toFixed(1)}`

@@ -93,9 +93,14 @@ export interface CalibrationMatch {
 }
 
 export interface SubAnalysisResult {
+  /** 0 when the frame has a `verdict`. */
   medianFwhm: number
   medianEccentricity: number
   starsDetected: number
+  /** Set when the frame could not be measured. */
+  verdict?: 'trailed' | 'defocused' | 'noStars'
+  /** Analysis version that produced it; absent on results of the first analyzer. */
+  version?: number
 }
 
 export interface StarDetail {

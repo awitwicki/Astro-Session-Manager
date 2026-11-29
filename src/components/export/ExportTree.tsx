@@ -173,7 +173,7 @@ export function ExportTree({ tree, settings, selection, onSelectionChange }: Pro
                           <td className="wbpp-time">{fmtTime(row.dateObs)}</td>
                           <td>{fmt(row.moonSepDeg, 0)}</td>
                           <td>{row.moonIllum === null ? '—' : `${Math.round(row.moonIllum * 100)}%`}</td>
-                          <td>{fmt(row.fwhm, 2)}</td>
+                          <td>{row.verdict ?? fmt(row.fwhm, 2)}</td>
                           <td>{fmt(row.ecc, 2)}</td>
                         </tr>
                       )

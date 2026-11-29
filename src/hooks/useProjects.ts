@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { useAppStore } from '../store/appStore'
 import { isDashboardSort, parseProjectOpenedMap } from '../lib/dashboardSort'
 import { rescanProject } from '../lib/projectRescan'
+import type { SubAnalysisResult } from '../types'
 
 /** Whether `init` has already loaded the on-disk cache into the store. */
 let cacheLoaded = false
@@ -184,7 +185,7 @@ export function useProjects() {
             } catch { /* best-effort */ }
           }
           if (cached.subAnalysis && typeof cached.subAnalysis === 'object') {
-            useAppStore.getState().setSubAnalysis(cached.subAnalysis as Record<string, { medianFwhm: number; medianEccentricity: number; starsDetected: number }>)
+            useAppStore.getState().setSubAnalysis(cached.subAnalysis as Record<string, SubAnalysisResult>)
           }
         }
       } catch {

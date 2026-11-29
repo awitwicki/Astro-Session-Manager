@@ -4,6 +4,7 @@ import { ArrowLeft, ZoomIn, ZoomOut, RotateCcw, ChevronLeft, ChevronRight, Chevr
 import { invoke } from '@tauri-apps/api/core'
 import { useAppStore } from '../store/appStore'
 import type { StarsDetailResult } from '../types'
+import { verdictLabel } from '../lib/subAnalysis'
 import { fitsGalleryPath, projectPath, type GalleryScope, type GalleryViewType } from '../lib/constants'
 import { computeMedian } from '../lib/formatters'
 import { TopBarActions } from '../components/layout/TopBarSlot'
@@ -51,6 +52,7 @@ export function FitsDetailView() {
 
   // Cached analysis for this frame (no auto-analyze) — derived from the store.
   const analysisResult = subAnalysis[filePath] ?? null
+  const analysisVerdict = verdictLabel(analysisResult)
 
   const starsCacheRef = useRef<Map<string, StarsDetailResult>>(new Map())
   const starsFailedRef = useRef<Set<string>>(new Set())
@@ -1063,13 +1065,15 @@ export function FitsDetailView() {
                 {displayHeader.bayerpat != null && <HeaderChip label="Bayer" value={String(displayHeader.bayerpat)} />}
                 <HeaderChip label="Size" value={`${String(displayHeader.naxis1)}x${String(displayHeader.naxis2)}`} />
                 <HeaderChip label="Bits" value={`${String(displayHeader.bitpix)}`} />
-                {analysisResult && (
+                {analysisResult && (analysisVerdict ? (
+                  <HeaderChip label="Analysis" value={analysisVerdict} />
+                ) : (
                   <>
                     <HeaderChip label="FWHM" value={analysisResult.medianFwhm.toFixed(2)} />
                     <HeaderChip label="ECC" value={analysisResult.medianEccentricity.toFixed(2)} />
                     <HeaderChip label="Stars" value={String(analysisResult.starsDetected)} />
                   </>
-                )}
+                ))}
               </div>
 
               {/* Expandable raw keywords */}

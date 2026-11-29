@@ -10,6 +10,7 @@ import { projectPath, fitsGalleryPath } from '../lib/constants'
 import { countNights } from '../lib/projectNights'
 import { isDslrFile } from '../lib/dslrUtils'
 import { isMasterFlat } from '../lib/calibration'
+import { analysisCounts, frameMetrics, meanMetrics, type AnalysisMap } from '../lib/subAnalysis'
 import type { Session } from '../types'
 import { WbppExportDialog } from '../components/export/WbppExportDialog'
 import { TopBarActions } from '../components/layout/TopBarSlot'
@@ -26,6 +27,7 @@ export function ProjectView() {
   const subAnalysis = useAppStore((s) => s.subAnalysis)
   const setSubAnalysis = useAppStore((s) => s.setSubAnalysis)
   const removeSubAnalysis = useAppStore((s) => s.removeSubAnalysis)
+  const outdatedSubAnalysis = useAppStore((s) => s.outdatedSubAnalysis)
   const isAnalyzing = useAppStore((s) => s.isAnalyzing)
   const setAnalyzing = useAppStore((s) => s.setAnalyzing)
   const { scanProject } = useProjects()
@@ -55,7 +57,7 @@ export function ProjectView() {
   const [notesSaving, setNotesSaving] = useState(false)
   const [excludeConfirm, setExcludeConfirm] = useState<{ name: string; type: 'project' | 'filter' | 'night' } | null>(null)
   const [patternsText, setPatternsText] = useState('')
-  const [analyzeModal, setAnalyzeModal] = useState<{ allPaths: string[]; unanalyzed: string[]; analyzed: string[] } | null>(null)
+  const [analyzeModal, setAnalyzeModal] = useState<{ allPaths: string[]; unanalyzed: string[]; analyzed: string[]; outdatedCount: number } | null>(null)
   const [otherFilesOpen, setOtherFilesOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [newNight, setNewNight] = useState<{ filterPath: string; name: string; subfolders: string[] } | null>(null)
@@ -86,16 +88,22 @@ export function ProjectView() {
     }
   }
 
+  // Outdated results stay in the cache file until their subs are analysed
+  // again, so the reminder survives a restart.
+  const saveSubAnalysis = async () => {
+    if (!rootFolder) return
+    const state = useAppStore.getState()
+    const data = { subAnalysis: { ...state.outdatedSubAnalysis, ...state.subAnalysis } }
+    await invoke('save_cache', { rootFolder, data }).catch(() => {})
+  }
+
   const runAnalysis = async (filePaths: string[]) => {
     if (filePaths.length === 0) return
     setAnalyzing(true)
     try {
-      const results = await invoke<Record<string, { medianFwhm: number; medianEccentricity: number; starsDetected: number }>>('analyze_subs', { filePaths })
+      const results = await invoke<AnalysisMap>('analyze_subs', { filePaths })
       setSubAnalysis(results)
-      if (rootFolder) {
-        const merged = { ...subAnalysis, ...results }
-        await invoke('save_cache', { rootFolder, data: { subAnalysis: merged } }).catch(() => {})
-      }
+      await saveSubAnalysis()
     } catch (err) {
       console.error('Analysis failed:', err)
     } finally {
@@ -105,11 +113,7 @@ export function ProjectView() {
 
   const clearAnalysis = async (paths: string[]) => {
     removeSubAnalysis(paths)
-    if (rootFolder) {
-      const updated = { ...subAnalysis }
-      for (const p of paths) delete updated[p]
-      await invoke('save_cache', { rootFolder, data: { subAnalysis: updated } }).catch(() => {})
-    }
+    await saveSubAnalysis()
   }
 
   if (!project) {
@@ -399,12 +403,11 @@ export function ProjectView() {
               onClick={() => {
                 const allPaths = filterData.sessions.flatMap((s) => s.lights.map((l) => l.path))
                 if (allPaths.length === 0) return
-                const unanalyzed = allPaths.filter((p) => !subAnalysis[p])
-                const analyzed = allPaths.filter((p) => !!subAnalysis[p])
+                const { analyzed, pending, outdatedCount } = analysisCounts(allPaths, subAnalysis, outdatedSubAnalysis)
                 if (analyzed.length > 0) {
-                  setAnalyzeModal({ allPaths, unanalyzed, analyzed })
+                  setAnalyzeModal({ allPaths, unanalyzed: pending, analyzed, outdatedCount })
                 } else {
-                  runAnalysis(unanalyzed)
+                  runAnalysis(pending)
                 }
               }}
               title="Analyze light frames (FWHM & Eccentricity)"
@@ -412,6 +415,17 @@ export function ProjectView() {
               <BarChart3 size={12} />
               {isAnalyzing ? 'Analyzing...' : 'Analyze Subs'}
             </button>
+            {(() => {
+              const n = analysisCounts(filterData.sessions.flatMap((s) => s.lights.map((l) => l.path)), subAnalysis, outdatedSubAnalysis).outdatedCount
+              return n > 0 && !isAnalyzing ? (
+                <span
+                  className="analysis-outdated"
+                  title="These subs were measured by the previous star analysis. Its FWHM and eccentricity are not comparable with the current one, so they are hidden until the subs are analysed again."
+                >
+                  {n} {n === 1 ? 'sub needs' : 'subs need'} reanalysis
+                </span>
+              ) : null
+            })()}
           </div>
 
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
@@ -625,7 +639,9 @@ export function ProjectView() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3 className="modal-title">Analyze Subs</h3>
             <p style={{ fontSize: 13, color: 'var(--color-text-secondary)', margin: '12px 0' }}>
-              {analyzeModal.analyzed.length} images already analyzed{analyzeModal.unanalyzed.length > 0 ? `, ${analyzeModal.unanalyzed.length} new images found` : ''}.
+              {analyzeModal.analyzed.length} images already analyzed
+              {analyzeModal.unanalyzed.length > analyzeModal.outdatedCount ? `, ${analyzeModal.unanalyzed.length - analyzeModal.outdatedCount} new images found` : ''}
+              {analyzeModal.outdatedCount > 0 ? `, ${analyzeModal.outdatedCount} measured by the previous analysis need a new one` : ''}.
             </p>
             <div className="modal-actions">
               <button className="btn" onClick={() => setAnalyzeModal(null)}>
@@ -650,7 +666,7 @@ export function ProjectView() {
                     runAnalysis(paths)
                   }}
                 >
-                  Append New
+                  {analyzeModal.outdatedCount > 0 ? 'Analyze Remaining' : 'Append New'}
                 </button>
               )}
             </div>
@@ -696,7 +712,7 @@ function SessionAccordion({
   session: Session
   projectName: string
   filterName: string
-  subAnalysis: Record<string, { medianFwhm: number; medianEccentricity: number; starsDetected: number }>
+  subAnalysis: AnalysisMap
   onOpenNotes: (folderPath: string, title: string) => void
   onExclude: (name: string) => void
 }) {
@@ -712,15 +728,9 @@ function SessionAccordion({
   const isDslr = session.lights.length > 0 && isDslrFile(session.lights[0].filename)
 
   // Compute session-level FWHM and ECC from analyzed subs
-  const analyzedLights = session.lights
-    .map((l) => subAnalysis[l.path])
-    .filter((a): a is { medianFwhm: number; medianEccentricity: number; starsDetected: number } => a != null)
-  const sessionFwhm = analyzedLights.length > 0
-    ? analyzedLights.reduce((sum, a) => sum + a.medianFwhm, 0) / analyzedLights.length
-    : null
-  const sessionEcc = analyzedLights.length > 0
-    ? analyzedLights.reduce((sum, a) => sum + a.medianEccentricity, 0) / analyzedLights.length
-    : null
+  const sessionMetrics = meanMetrics(session.lights.map((l) => subAnalysis[l.path]))
+  const sessionFwhm = sessionMetrics?.fwhm ?? null
+  const sessionEcc = sessionMetrics?.ecc ?? null
 
   // Lazy-load FITS headers when lights list is expanded
   useEffect(() => {
@@ -851,7 +861,7 @@ function SessionAccordion({
             </div>
 
             {/* FWHM / Eccentricity chart */}
-            {analyzedLights.length > 0 && (
+            {sessionMetrics != null && (
               <SubsChart
                 lights={session.lights}
                 subAnalysis={subAnalysis}
@@ -1145,20 +1155,15 @@ function SubsChart({
   subAnalysis,
 }: Readonly<{
   lights: { filename: string; path: string }[]
-  subAnalysis: Record<string, { medianFwhm: number; medianEccentricity: number; starsDetected: number }>
+  subAnalysis: AnalysisMap
 }>) {
   const [metric, setMetric] = useState<'fwhm' | 'ecc'>('fwhm')
 
   const data = useMemo(() => {
     return lights
       .map((l) => {
-        const a = subAnalysis[l.path]
-        if (!a) return null
-        return {
-          filename: l.filename,
-          fwhm: a.medianFwhm,
-          ecc: a.medianEccentricity,
-        }
+        const m = frameMetrics(subAnalysis[l.path])
+        return m ? { filename: l.filename, ...m } : null
       })
       .filter((d): d is NonNullable<typeof d> => d != null)
   }, [lights, subAnalysis])

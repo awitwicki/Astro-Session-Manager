@@ -217,9 +217,15 @@ pub struct TrashResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubAnalysis {
+    /// 0.0 when the frame has a `verdict`: no star stands in its statistic.
     pub median_fwhm: f32,
     pub median_eccentricity: f32,
     pub stars_detected: usize,
+    /// `trailed`, `defocused` or `noStars` when the frame could not be measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<String>,
+    /// `analyzer::ANALYSIS_VERSION` of the measurement that produced it.
+    pub version: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

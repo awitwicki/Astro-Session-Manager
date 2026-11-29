@@ -93,7 +93,7 @@ test('buildExportTree builds rows, flats split, masters, Moon and FWHM', () => {
   }
   const tree = buildExportTree({
     project: p, headers,
-    subAnalysis: { '/r/P/Ha/Night 1/lights/a.fits': { medianFwhm: 2.5, medianEccentricity: 0.4, starsDetected: 100 } },
+    subAnalysis: { '/r/P/Ha/Night 1/lights/a.fits': { medianFwhm: 2.5, medianEccentricity: 0.4, starsDetected: 100, version: 2 } },
     moon: { targetRa: 10.68, targetDec: 41.27, lat: 49.26, lon: 22.68 },
     library: { darks: [master({ filename: 'md.xisf', path: '/m/md.xisf' })], biases: [master({ filename: 'mb.xisf', path: '/m/mb.xisf' })], darkFlats: [], otherFiles: [], rootPath: '/m' },
     tempTolerance: 2,
@@ -151,7 +151,7 @@ test('exportFolderName', () => {
 
 const row = (path, o = {}) => ({
   path, filename: path.split('/').pop(), sizeBytes: 100, dateObs: '2026-09-01T20:00:00',
-  moonSepDeg: 90, moonIllum: 0.5, moonAltDeg: 20, fwhm: 2, ecc: 0.3, ...o,
+  moonSepDeg: 90, moonIllum: 0.5, moonAltDeg: 20, fwhm: 2, ecc: 0.3, verdict: null, ...o,
 })
 const night = (o = {}) => ({
   key: '/s1', sessionName: 'Night 1', nightDate: '2026-09-01', exposure: 300, ccdTemp: -10, isDslr: false,
@@ -184,6 +184,13 @@ test('frameExclusion: Moon, horizon, FWHM, eccentricity', () => {
   assert.equal(frameExclusion(row('/a', { fwhm: 4.24 }), S({ fwhmMax: 3 })), 'FWHM 4.2')
   assert.equal(frameExclusion(row('/a', { fwhm: null }), S({ fwhmMax: 3 })), null)
   assert.equal(frameExclusion(row('/a', { ecc: 0.62 }), S({ eccMax: 0.5 })), 'Ecc 0.62')
+})
+
+test('frameExclusion: a frame the analysis could not measure fails any quality cutoff', () => {
+  const trailed = row('/a', { fwhm: null, ecc: null, verdict: 'Trailed' })
+  assert.equal(frameExclusion(trailed, S({ fwhmMax: 3 })), 'Trailed')
+  assert.equal(frameExclusion(trailed, S({ eccMax: 0.5 })), 'Trailed')
+  assert.equal(frameExclusion(trailed, S()), null)
 })
 
 test('isFrameIncluded: manual override beats cutoff; disabled night wins', () => {

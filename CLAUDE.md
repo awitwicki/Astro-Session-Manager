@@ -15,7 +15,7 @@ Desktop application for managing astrophotography imaging sessions and master ca
 **Frontend:** React 19.2, TypeScript 6.0 (typescript-eslint does not support 7.x yet), Vite 8 (rolldown), Zustand 5 (state), React Router DOM 7 (hash routing), Lucide React 1.x (icons), `d3-celestial` (SkyMap), `leaflet` (Weather map), `astronomy-engine` (Planner ephemerides), React Compiler via `@rolldown/plugin-babel` + `babel-plugin-react-compiler` (`reactCompilerPreset` in `vite.config.ts`), custom CSS with CSS variables (dark/light themes via `data-theme` attribute).
 
 **Backend:** Tauri 2.12 (pinned `~2.12` with `@tauri-apps/api`/`cli` at `~2.12` — Tauri 2.13 moved to gtk 0.19 while `tauri-plugin-dialog` 2.8's `rfd` still links gtk 0.18, so the two cannot resolve together; lift the pins once the dialog plugin follows), Rust edition 2021 (MSRV 1.90.0 — informational, tracks the highest dep requirement; CI builds on stable). Key crates:
-- `rustafits` 1.10 (`default-features = false`: the default `cli` feature only adds clap/indicatif for its binary) — FITS/XISF reading, preview pipeline, star analysis and JPEG encoding (`encode_jpeg`, pure-Rust libjpeg-turbo — no cmake/nasm needed). Imported as `astroimage` — this is the crate's `[lib] name`, not a separate dep. Star analysis still calls the deprecated `ImageAnalyzer::analyze` (one wrapper, `analyze_file` in `analyzer.rs`): its replacement `star_measure::analysis_mode` reports different FWHM/eccentricity, so moving to it would break comparison with cached `subAnalysis` and must be done before rustafits 2.0 as its own change. `image` is only a dev-dependency (JPEG decoding in tests).
+- `rustafits` 1.10 (`default-features = false`: the default `cli` feature only adds clap/indicatif for its binary) — FITS/XISF reading, preview pipeline, star analysis and JPEG encoding (`encode_jpeg`, pure-Rust libjpeg-turbo — no cmake/nasm needed). Imported as `astroimage` — this is the crate's `[lib] name`, not a separate dep. `image` is only a dev-dependency (JPEG decoding in tests).
 - `lru` 0.19 — bounded preview cache
 - `rawler` 0.8 + `nom-exif` 3 — DSLR raw decoding (CR2/CR3/ARW) and EXIF
 - `tokio` 1 (sync + time features), `rayon` 1 — async + parallel
@@ -53,13 +53,13 @@ src/                          # Frontend (React + TypeScript)
   hooks/                      # Custom hooks (useProjects, useImportQueue, useMinorBodies, etc.)
   lib/                        # Utilities (constants, formatters, previewQueue listener, hips,
                               # orbits, mpc, movingTargets, skyHit, subExposure, cameraCatalog,
-                              # userCameras)
+                              # userCameras, subAnalysis, nightDate)
   styles/                     # Global CSS + variables
 
 src-tauri/src/                # Backend (Rust)
   commands.rs                 # Tauri command handlers (~30 commands)
   scanner.rs                  # Directory scanning (Project → Filter → Session → Lights/Flats)
-  analyzer.rs                 # Sub-frame analysis (FWHM, stars, eccentricity) via rustafits
+  analyzer.rs                 # Sub-frame analysis (FWHM, stars, eccentricity, verdict) via rustafits star_measure
   fits_parser.rs              # FITS header parsing with keyword aliases
   fits_writer.rs              # FITS file writing (used by DSLR converter)
   xisf_parser.rs              # XISF format parsing
@@ -136,6 +136,22 @@ yarn sync:subcalc     # regenerate docs/subcalc/js (+ cameras.json) from src/lib
   shaded `.data-grid-group` rows per night / filter).
 - Preview generation (`fits_preview.rs`): rustafits `ImageConverter::read_raw` → `process_data` → `encode_jpeg` (max 1920×1080, quality 90). For FITS the metadata's `flip_vertical` is cleared before processing so previews stay in raw pixel space (rustafits ≥ 1.0 would flip files without `ROWORDER` bottom-up) and line up with the star overlay from `analyzer.rs`, which never flips; XISF is left as rustafits reads it. A unit test pins this. Results are cached by file path in a bounded LRU (default 500 MB, 30 min TTL, runtime-adjustable concurrency). rustafits' full-resolution VNG debayer is deliberately not used here — previews are downscaled anyway and the super-pixel path inside `process_data` is the cheaper fit.
 - Preview/star-analysis prefetch uses a persistent global queue (`preview_queue.rs`): navigating frames calls `enqueue_prefetch_window`, which replaces pending work with the selected frame ±3 (preview job per path, plus star-detail job when heatmap/tilt overlays are on). Direct `get_fits_preview` / `analyze_stars_detail` commands hold a foreground guard that pauses new queue admissions so the visible frame renders first; per-path single-flight (`single_flight.rs`) prevents duplicate concurrent generation.
+- Sub analysis: `analyzer.rs` measures a frame with rustafits'
+  `star_measure::analysis_mode` at its defaults (`read_raw_frame` →
+  `measure_raw_frame` → `FrameSummary`: 6 σ matched filter, Moffat β = 4, the
+  brightest 500 good stars; a Bayer mosaic on its green sites). A batch runs two
+  files at a time on one shared pool (a measurement is parallel inside and
+  memory-heavy) and also fills the stars-detail cache. Star positions are in file
+  row order, the pixel space of the preview. A frame judged trailed, defocused
+  or without stars carries a `verdict` and zero medians — `frameMetrics` /
+  `meanMetrics` (`src/lib/subAnalysis.ts`, pure, unit-tested) keep those out of
+  averages and charts, and a WBPP quality cutoff removes them. Every result
+  carries `version` (`ANALYSIS_VERSION`, in `analyzer.rs` and `subAnalysis.ts`;
+  a web test keeps the two equal and a Rust test pins rustafits'
+  `MEASURE_VERSION` as the reminder to bump). The store splits what it is given:
+  `subAnalysis` holds current-version results only, `outdatedSubAnalysis` the
+  rest — never shown, kept in the cache file so ProjectView can say "N subs need
+  reanalysis" and count them as pending for Analyze Subs.
 - Masters matching: by exposure (±0.5 s), temperature (configurable tolerance), resolution. Darkflats (`masterDarkFlat_*`, checked before the `masterDark` prefix) match the session's first raw flat the same way, except the temperature may match either the flat's or the lights' (flats often run warmer before the cooler settles) — the scan reads that flat's header alongside the first light; a library cached without `darkFlats` is ignored until the next masters scan.
 - Shared flats: a session with no flats of its own borrows another session's
   set when both resolve to the same observing night (`nightDateFor`, earliest
