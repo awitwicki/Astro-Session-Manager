@@ -32,6 +32,22 @@ fn new_analyzer() -> astroimage::ImageAnalyzer {
         .with_max_stars(1000)
 }
 
+/// rustafits 1.8 deprecated `ImageAnalyzer::analyze` for
+/// `star_measure::analysis_mode`, which measures differently (6 σ matched
+/// filter, Moffat β = 4, 500 stars) and so reports different FWHM and
+/// eccentricity. Switching would make new results incomparable with every
+/// `subAnalysis` already cached in users' libraries, so it has to be a
+/// deliberate, versioned change — and must happen before rustafits 2.0.
+#[allow(deprecated)]
+fn analyze_file(
+    analyzer: &astroimage::ImageAnalyzer,
+    file_path: &str,
+) -> Result<astroimage::AnalysisResult, String> {
+    analyzer
+        .analyze(file_path)
+        .map_err(|e| format!("Analysis failed for {}: {}", file_path, e))
+}
+
 // ─── Stars detail cache ─────────────────────────────────────────────────────
 //
 // Per-star detail (heatmap / tilt overlays) is expensive — a full star
@@ -82,11 +98,7 @@ pub fn stars_detail_cached(file_path: &str) -> Result<Arc<StarsDetailResult>, St
 }
 
 fn analyze_stars_detail_inner(file_path: &str) -> Result<StarsDetailResult, String> {
-    let analyzer = new_analyzer();
-
-    let result = analyzer
-        .analyze(file_path)
-        .map_err(|e| format!("Analysis failed for {}: {}", file_path, e))?;
+    let result = analyze_file(&new_analyzer(), file_path)?;
 
     let stars: Vec<StarDetail> = result
         .stars
@@ -133,10 +145,7 @@ pub fn analyze_batch(
                     return;
                 }
 
-                match analyzer
-                    .analyze(file_path)
-                    .map_err(|e| format!("Analysis failed for {}: {}", file_path, e))
-                {
+                match analyze_file(analyzer, file_path) {
                     Ok(result) => {
                         results.lock().unwrap().insert(
                             file_path.clone(),

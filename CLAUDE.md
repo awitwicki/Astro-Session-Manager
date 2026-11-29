@@ -14,9 +14,9 @@ Desktop application for managing astrophotography imaging sessions and master ca
 
 **Frontend:** React 19.2, TypeScript 6.0 (typescript-eslint does not support 7.x yet), Vite 8 (rolldown), Zustand 5 (state), React Router DOM 7 (hash routing), Lucide React 1.x (icons), `d3-celestial` (SkyMap), `leaflet` (Weather map), `astronomy-engine` (Planner ephemerides), React Compiler via `@rolldown/plugin-babel` + `babel-plugin-react-compiler` (`reactCompilerPreset` in `vite.config.ts`), custom CSS with CSS variables (dark/light themes via `data-theme` attribute).
 
-**Backend:** Tauri 2.11, Rust edition 2021 (MSRV 1.89.0 — informational, tracks the highest dep requirement; CI builds on stable). Key crates:
-- `rustafits` 1.1 — FITS/XISF reading, preview pipeline, star analysis and JPEG encoding (`encode_jpeg`, pure-Rust libjpeg-turbo — no cmake/nasm needed). Imported as `astroimage` — this is the crate's `[lib] name`, not a separate dep. `image` is only a dev-dependency (JPEG decoding in tests).
-- `lru` 0.18 — bounded preview cache
+**Backend:** Tauri 2.12 (pinned `~2.12` with `@tauri-apps/api`/`cli` at `~2.12` — Tauri 2.13 moved to gtk 0.19 while `tauri-plugin-dialog` 2.8's `rfd` still links gtk 0.18, so the two cannot resolve together; lift the pins once the dialog plugin follows), Rust edition 2021 (MSRV 1.90.0 — informational, tracks the highest dep requirement; CI builds on stable). Key crates:
+- `rustafits` 1.10 (`default-features = false`: the default `cli` feature only adds clap/indicatif for its binary) — FITS/XISF reading, preview pipeline, star analysis and JPEG encoding (`encode_jpeg`, pure-Rust libjpeg-turbo — no cmake/nasm needed). Imported as `astroimage` — this is the crate's `[lib] name`, not a separate dep. Star analysis still calls the deprecated `ImageAnalyzer::analyze` (one wrapper, `analyze_file` in `analyzer.rs`): its replacement `star_measure::analysis_mode` reports different FWHM/eccentricity, so moving to it would break comparison with cached `subAnalysis` and must be done before rustafits 2.0 as its own change. `image` is only a dev-dependency (JPEG decoding in tests).
+- `lru` 0.19 — bounded preview cache
 - `rawler` 0.8 + `nom-exif` 3 — DSLR raw decoding (CR2/CR3/ARW) and EXIF
 - `tokio` 1 (sync + time features), `rayon` 1 — async + parallel
 - `walkdir`, `regex`, `chrono`, `base64`, `trash`

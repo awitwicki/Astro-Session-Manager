@@ -6,7 +6,7 @@ authors = ["you"]
 license = ""
 repository = ""
 edition = "2021"
-rust-version = "1.89.0"
+rust-version = "1.90.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -15,13 +15,13 @@ name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.6", features = [] }
+tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
-tauri = { version = "2.11", features = ["protocol-asset"] }
-tauri-plugin-log = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-opener = "2"
+tauri = { version = "~2.12", features = ["protocol-asset"] }
+tauri-plugin-log = "2.10"
+tauri-plugin-dialog = "2.8"
+tauri-plugin-opener = "2.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
@@ -31,11 +31,11 @@ regex = "1"
 chrono = "0.4"
 base64 = "0.23"
 tokio = { version = "1", features = ["sync", "time"] }
-rustafits = "1.1.0"
+rustafits = { version = "1.10", default-features = false }
 rayon = "1"
 nom-exif = "3"
 rawler = "0.8"
-lru = "0.18"
+lru = "0.19"
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
