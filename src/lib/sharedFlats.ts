@@ -1,7 +1,7 @@
 import type { FilterGroup, FitsHeader, Project, Session, SharedFlatSet } from '../types'
 import { isMasterFlat } from './calibration'
 import { isDslrFile } from './dslrUtils'
-import { nightDateFor, parseDateObs } from './wbppExport'
+import { nightDateFor, parseDateObs } from './nightDate'
 
 /** Header fields that decide whether two sessions shot through the same
  *  optical train. `instrume`, `filter` and `resolution` are compared exactly;

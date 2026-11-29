@@ -2,9 +2,9 @@ import type { FilterGroup, FitsHeader, Project } from '../types'
 import type { ImportSourceFile, ImportSourceScan, UnreadableFile } from '../types/importSource'
 import { isDslrFile } from './dslrUtils'
 import { separationDeg } from './ephemeris'
+import { nightDateFor, parseDateObs } from './nightDate'
 import { flatIdentity, identityCompatible, nightKeyFor, type FlatIdentity } from './sharedFlats'
 import { extractCoordinates } from './skymap'
-import { nightDateFor, parseDateObs } from './wbppExport'
 
 /** Same tolerance as masters matching. */
 export const EXPOSURE_TOLERANCE_S = 0.5

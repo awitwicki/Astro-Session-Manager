@@ -1,5 +1,11 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// Serializes cache file access. `save_cache` is read-merge-write and both
+/// commands run on blocking threads, so two saves must not interleave and a
+/// load must not see a half-written file.
+static CACHE_FILE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Get the cache file path: {rootFolder}/AstroSessionManagerDb.json
 fn get_cache_file_path(root_folder: &str) -> PathBuf {
@@ -99,6 +105,7 @@ fn make_paths_absolute(value: serde_json::Value, root_folder: &str) -> serde_jso
 pub fn save_cache(root_folder: &str, data: serde_json::Value) -> Result<(), String> {
     let file_path = get_cache_file_path(root_folder);
     let root_prefix = root_folder.replace('\\', "/").trim_end_matches('/').to_string();
+    let _guard = CACHE_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     // Convert incoming absolute paths to relative before merging
     let relative_data = make_paths_relative(data, &root_prefix);
@@ -138,6 +145,7 @@ pub fn save_cache(root_folder: &str, data: serde_json::Value) -> Result<(), Stri
 /// Relative paths (prefixed with "./") are converted back to absolute using root_folder.
 pub fn load_cache(root_folder: &str) -> Result<serde_json::Value, String> {
     let file_path = get_cache_file_path(root_folder);
+    let _guard = CACHE_FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
     if !file_path.exists() {
         log::info!(

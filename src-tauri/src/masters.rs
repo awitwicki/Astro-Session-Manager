@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use regex::Regex;
 
@@ -86,30 +87,30 @@ fn parse_filename_metadata(filename: &str) -> FilenameMeta {
     };
 
     // Temperature: _-20C_ or _+5C_ or _0C.
-    let temp_re = Regex::new(r"_([+-]?\d+)C[_.]").unwrap();
-    if let Some(cap) = temp_re.captures(filename) {
+    static TEMP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"_([+-]?\d+)C[_.]").unwrap());
+    if let Some(cap) = TEMP_RE.captures(filename) {
         if let Ok(t) = cap[1].parse::<f64>() {
             meta.ccd_temp = Some(t);
         }
     }
 
     // Binning: BIN-1, BIN-2
-    let bin_re = Regex::new(r"(?i)BIN-(\d+)").unwrap();
-    if let Some(cap) = bin_re.captures(filename) {
+    static BIN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)BIN-(\d+)").unwrap());
+    if let Some(cap) = BIN_RE.captures(filename) {
         if let Ok(b) = cap[1].parse::<i32>() {
             meta.binning = Some(b);
         }
     }
 
     // Resolution: 6248x4176
-    let res_re = Regex::new(r"(\d{3,5}x\d{3,5})").unwrap();
-    if let Some(cap) = res_re.captures(filename) {
+    static RES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{3,5}x\d{3,5})").unwrap());
+    if let Some(cap) = RES_RE.captures(filename) {
         meta.resolution = Some(cap[1].to_string());
     }
 
     // Exposure: EXPOSURE-180.00s
-    let exp_re = Regex::new(r"(?i)EXPOSURE-(\d+\.?\d*)s").unwrap();
-    if let Some(cap) = exp_re.captures(filename) {
+    static EXP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)EXPOSURE-(\d+\.?\d*)s").unwrap());
+    if let Some(cap) = EXP_RE.captures(filename) {
         if let Ok(e) = cap[1].parse::<f64>() {
             meta.exposure_time = Some(e);
         }

@@ -107,7 +107,8 @@ yarn sync:subcalc     # regenerate docs/subcalc/js (+ cameras.json) from src/lib
 
 ## Key Patterns
 
-- Frontend calls Rust via Tauri IPC commands (defined in `commands.rs`, registered in `lib.rs`).
+- Frontend calls Rust via Tauri IPC commands (defined in `commands.rs`, registered in `lib.rs`). Tauri runs a non-`async` command on the main thread, so any command doing file I/O is `async` and wraps its work in `blocking(...)` (`commands.rs`); the cache file is guarded by a mutex in `cache.rs` because saves are read-merge-write.
+- Code splitting: every route except the Dashboard is `React.lazy` in `App.tsx` (one `<Suspense>` around the `<Outlet>` in `AppShell`), and the Dashboard lazy-loads the ASIAIR import dialog. Keep what the store imports light — `src/lib/nightDate.ts` is import-free on purpose, because `appStore` → `sharedFlats` reaches it and anything it pulled in (ephemeris, the 74 kB timezone table) would land in the start-up chunk.
 - Long operations emit progress events via Tauri window events; the preview queue emits state snapshots (`preview:queue_state`) while holding its mutex so events are ordered.
 - FITS parsing handles keyword aliases for N.I.N.A., ASIAIR, SGPro, SharpCap.
 - Page headers: pages have no in-page title row. The TopBar's last

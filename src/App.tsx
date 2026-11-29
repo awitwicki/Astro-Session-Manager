@@ -1,19 +1,21 @@
-import { useEffect } from 'react'
+import { lazy, useEffect } from 'react'
 import { HashRouter, Routes, Route } from 'react-router-dom'
 import { ThemeProvider } from './context/ThemeContext'
 import { AppShell } from './components/layout/AppShell'
 import { Dashboard } from './routes/Dashboard'
-import { ProjectView } from './routes/ProjectView'
-import { FitsDetailView } from './routes/FitsDetailView'
-import { MastersLibrary } from './routes/MastersLibrary'
-import { Settings } from './routes/Settings'
-import { SkyMap } from './routes/SkyMap'
-import { Planner } from './routes/Planner'
-import { PlannerDetail } from './routes/PlannerDetail'
-import { AstroWeather } from './routes/AstroWeather'
-import { Calculators } from './routes/Calculators'
-import { Converter } from './routes/Converter'
 import { initPreviewQueueListener } from './lib/previewQueue'
+
+// Every page but the start page is its own chunk, loaded on first visit.
+const ProjectView = lazy(() => import('./routes/ProjectView').then((m) => ({ default: m.ProjectView })))
+const FitsDetailView = lazy(() => import('./routes/FitsDetailView').then((m) => ({ default: m.FitsDetailView })))
+const MastersLibrary = lazy(() => import('./routes/MastersLibrary').then((m) => ({ default: m.MastersLibrary })))
+const Settings = lazy(() => import('./routes/Settings').then((m) => ({ default: m.Settings })))
+const SkyMap = lazy(() => import('./routes/SkyMap').then((m) => ({ default: m.SkyMap })))
+const Planner = lazy(() => import('./routes/Planner').then((m) => ({ default: m.Planner })))
+const PlannerDetail = lazy(() => import('./routes/PlannerDetail').then((m) => ({ default: m.PlannerDetail })))
+const AstroWeather = lazy(() => import('./routes/AstroWeather').then((m) => ({ default: m.AstroWeather })))
+const Calculators = lazy(() => import('./routes/Calculators').then((m) => ({ default: m.Calculators })))
+const Converter = lazy(() => import('./routes/Converter').then((m) => ({ default: m.Converter })))
 
 export default function App() {
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
@@ -19,7 +19,9 @@ export function AppShell() {
         <TopBar actionsRef={setTopBarSlot} />
         <TopBarSlotProvider slot={topBarSlot}>
           <div className="app-content">
-            <Outlet />
+            <Suspense fallback={null}>
+              <Outlet />
+            </Suspense>
           </div>
         </TopBarSlotProvider>
         <StatusBar />

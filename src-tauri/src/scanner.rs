@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::Instant;
 
-use tauri::Emitter;
-
+use rayon::prelude::*;
 use regex::Regex;
+use tauri::Emitter;
 
 use crate::cancellation;
 use crate::fits_parser;
@@ -118,15 +119,14 @@ fn scan_image_files(dir_path: &Path) -> Vec<FitsFileRef> {
             continue;
         }
 
+        // `file_type` already ruled out symlinks, so the entry's own metadata
+        // is the file's — free on Windows, where the listing carries it.
         let full_path = dir_path.join(&name);
-        if let Ok(metadata) = fs::metadata(&full_path) {
+        if let Ok(metadata) = entry.metadata() {
             let modified_at = metadata
                 .modified()
                 .ok()
-                .and_then(|t| {
-                    let datetime: chrono::DateTime<chrono::Utc> = t.into();
-                    Some(datetime.to_rfc3339())
-                })
+                .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339())
                 .unwrap_or_default();
 
             refs.push(FitsFileRef {
@@ -214,8 +214,8 @@ fn scan_session(session_path: &Path, date_name: &str) -> SessionScanNode {
 
 /// Check if a directory name is a night session (e.g. "Night 1", "night2", "Night 10")
 fn is_night_session(name: &str) -> bool {
-    let re = Regex::new(r"(?i)^night\s*\d+$").unwrap();
-    re.is_match(name)
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^night\s*\d+$").unwrap());
+    RE.is_match(name)
 }
 
 /// Calculate total size of all files in a directory recursively
@@ -360,110 +360,71 @@ fn read_header(file: &FitsFileRef) -> Result<FitsHeader, String> {
     }
 }
 
-/// Enrich scan results with FITS headers by reading the first light and first raw flat of each session.
-/// Re-uses cached headers for files that have already been parsed; only reads new ones.
+/// What a scan does with the header cache once its headers are read.
+#[derive(Clone, Copy, PartialEq)]
+enum CacheUpdate {
+    /// Full scan: the cache becomes exactly this scan's set, so headers of
+    /// removed files drop out.
+    Replace,
+    /// Single-project rescan: other projects' headers stay.
+    Merge,
+}
+
+/// Enrich scan results with headers by reading the first light and first raw
+/// flat of each session. Cached headers are re-used; the rest are read in
+/// parallel, since each one is a separate small file read.
 fn enrich_with_headers(
     scan_result: &ScanResult,
     window: Option<&tauri::Window>,
+    update: CacheUpdate,
 ) -> HashMap<String, FitsHeader> {
-    let mut project_headers: HashMap<String, FitsHeader> = HashMap::new();
-
     // Snapshot the current cache so we only lock briefly
     let cached: HashMap<String, FitsHeader> = header_cache()
         .lock()
         .map(|c| c.clone())
         .unwrap_or_default();
 
-    // Collect all first-light paths for progress tracking
     let targets = header_targets(scan_result);
     let total = targets.len();
+    let done = AtomicUsize::new(0);
 
-    for (i, file) in targets.iter().enumerate() {
-        if cancellation::is_cancelled("scan") {
-            log::info!("[scan] cancelled at header {}/{}", i, total);
-            break;
-        }
+    let project_headers: HashMap<String, FitsHeader> = targets
+        .par_iter()
+        .filter_map(|file| {
+            if cancellation::is_cancelled("scan") {
+                return None;
+            }
 
-        // Emit progress
-        if let Some(win) = window {
-            let _ = win.emit(
-                "scan:progress",
-                ScanProgress {
-                    phase: "headers".to_string(),
-                    current: i + 1,
-                    total,
-                    file_path: file.path.clone(),
-                },
-            );
-        }
+            let header = match cached.get(&file.path) {
+                Some(existing) => Some(existing.clone()),
+                None => read_header(file).ok(),
+            };
 
-        // Re-use cached header if available
-        if let Some(existing) = cached.get(&file.path) {
-            project_headers.insert(file.path.clone(), existing.clone());
-            continue;
-        }
+            let current = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if let Some(win) = window {
+                let _ = win.emit(
+                    "scan:progress",
+                    ScanProgress {
+                        phase: "headers".to_string(),
+                        current,
+                        total,
+                        file_path: file.path.clone(),
+                    },
+                );
+            }
 
-        if let Ok(header) = read_header(file) {
-            project_headers.insert(file.path.clone(), header);
-        }
+            header.map(|h| (file.path.clone(), h))
+        })
+        .collect();
+
+    if cancellation::is_cancelled("scan") {
+        log::info!("[scan] cancelled at header {}/{}", done.load(Ordering::Relaxed), total);
     }
 
-    // Update the cache: replace with current set (removed files are dropped automatically)
     if let Ok(mut cache) = header_cache().lock() {
-        *cache = project_headers.clone();
-    }
-
-    project_headers
-}
-
-/// Like enrich_with_headers but merges results into existing cache instead of replacing it.
-/// Used for single-project rescans where we don't want to evict headers for other projects.
-fn enrich_with_headers_merge(
-    scan_result: &ScanResult,
-    window: Option<&tauri::Window>,
-) -> HashMap<String, FitsHeader> {
-    let mut project_headers: HashMap<String, FitsHeader> = HashMap::new();
-
-    let cached: HashMap<String, FitsHeader> = header_cache()
-        .lock()
-        .map(|c| c.clone())
-        .unwrap_or_default();
-
-    let targets = header_targets(scan_result);
-    let total = targets.len();
-
-    for (i, file) in targets.iter().enumerate() {
-        if cancellation::is_cancelled("scan") {
-            log::info!("[scan] cancelled at header {}/{}", i, total);
-            break;
-        }
-
-        if let Some(win) = window {
-            let _ = win.emit(
-                "scan:progress",
-                ScanProgress {
-                    phase: "headers".to_string(),
-                    current: i + 1,
-                    total,
-                    file_path: file.path.clone(),
-                },
-            );
-        }
-
-        if let Some(existing) = cached.get(&file.path) {
-            project_headers.insert(file.path.clone(), existing.clone());
-            continue;
-        }
-
-        if let Ok(header) = read_header(file) {
-            project_headers.insert(file.path.clone(), header);
-        }
-    }
-
-    // Merge into cache (don't replace — preserve headers from other projects)
-    if let Ok(mut cache) = header_cache().lock() {
-        for (k, v) in &project_headers {
-            cache.insert(k.clone(), v.clone());
+        match update {
+            CacheUpdate::Replace => *cache = project_headers.clone(),
+            CacheUpdate::Merge => cache.extend(project_headers.clone()),
         }
     }
 
@@ -505,7 +466,7 @@ pub fn scan_single_project_directory(
     };
 
     // Enrich with headers, merging into existing cache
-    result.project_headers = enrich_with_headers_merge(&result, window);
+    result.project_headers = enrich_with_headers(&result, window, CacheUpdate::Merge);
 
     if cancellation::is_cancelled("scan") {
         return Err("Scan cancelled".to_string());
@@ -531,7 +492,6 @@ pub fn scan_root_directory(
     }
 
     let entries = list_dir_safe(root);
-    let mut projects: Vec<ProjectScanNode> = Vec::new();
 
     // Filter out "masters" directory and dot-directories
     let dir_entries: Vec<&fs::DirEntry> = entries
@@ -553,31 +513,44 @@ pub fn scan_root_directory(
         })
         .collect();
 
+    // Projects are independent directory trees, so they are walked in
+    // parallel; the sort below restores a stable order.
     let total_projects = dir_entries.len();
+    let done = AtomicUsize::new(0);
 
-    for (i, entry) in dir_entries.iter().enumerate() {
-        if cancellation::is_cancelled("scan") {
-            log::info!("[scan] cancelled at project {}/{}", i, total_projects);
-            break;
-        }
+    let mut projects: Vec<ProjectScanNode> = dir_entries
+        .par_iter()
+        .filter_map(|entry| {
+            if cancellation::is_cancelled("scan") {
+                return None;
+            }
 
-        let name = entry.file_name().to_string_lossy().to_string();
+            let name = entry.file_name().to_string_lossy().to_string();
+            let project = scan_project(&root.join(&name), &name, exclude_patterns);
 
-        // Emit directory-scan progress
-        if let Some(win) = window {
-            let _ = win.emit(
-                "scan:progress",
-                ScanProgress {
-                    phase: "scanning".to_string(),
-                    current: i + 1,
-                    total: total_projects,
-                    file_path: name.clone(),
-                },
-            );
-        }
+            let current = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if let Some(win) = window {
+                let _ = win.emit(
+                    "scan:progress",
+                    ScanProgress {
+                        phase: "scanning".to_string(),
+                        current,
+                        total: total_projects,
+                        file_path: name,
+                    },
+                );
+            }
 
-        let project = scan_project(&root.join(&name), &name, exclude_patterns);
-        projects.push(project);
+            Some(project)
+        })
+        .collect();
+
+    if cancellation::is_cancelled("scan") {
+        log::info!(
+            "[scan] cancelled at project {}/{}",
+            done.load(Ordering::Relaxed),
+            total_projects
+        );
     }
 
     projects.sort_by(|a, b| a.name.cmp(&b.name));
@@ -591,7 +564,7 @@ pub fn scan_root_directory(
     };
 
     // Enrich with headers from first light of each session
-    result.project_headers = enrich_with_headers(&result, window);
+    result.project_headers = enrich_with_headers(&result, window, CacheUpdate::Replace);
 
     if cancellation::is_cancelled("scan") {
         return Err("Scan cancelled".to_string());

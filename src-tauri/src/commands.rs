@@ -16,6 +16,18 @@ use crate::settings;
 use crate::types::*;
 use crate::xisf_parser;
 
+/// Runs blocking work off the main thread. Tauri runs a non-`async` command
+/// on the main thread, where file I/O would freeze the window.
+async fn blocking<T, F>(work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
 // ─── Scanner Commands ───────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -31,11 +43,10 @@ pub async fn scan_root(
 ) -> Result<ScanResult, String> {
     let patterns = load_exclude_patterns(&app_handle);
     cancellation::reset_cancel("scan");
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(move || {
         scanner::scan_root_directory(&root_folder, Some(&window), &patterns)
     })
     .await
-    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -46,11 +57,10 @@ pub async fn scan_single_project(
 ) -> Result<ScanResult, String> {
     let patterns = load_exclude_patterns(&app_handle);
     cancellation::reset_cancel("scan");
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(move || {
         scanner::scan_single_project_directory(&project_path, Some(&window), &patterns)
     })
     .await
-    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -66,8 +76,8 @@ pub fn read_fits_header(file_path: String) -> Result<FitsHeader, String> {
 }
 
 #[tauri::command]
-pub fn batch_read_fits_headers(file_paths: Vec<String>) -> Result<Vec<Option<FitsHeader>>, String> {
-    Ok(fits_parser::batch_read_fits_headers(&file_paths))
+pub async fn batch_read_fits_headers(file_paths: Vec<String>) -> Result<Vec<Option<FitsHeader>>, String> {
+    blocking(move || Ok(fits_parser::batch_read_fits_headers(&file_paths))).await
 }
 
 // ─── XISF Commands ──────────────────────────────────────────────────────────
@@ -85,14 +95,13 @@ pub async fn get_fits_preview(
 ) -> Result<FitsPreviewResult, String> {
     // Foreground: pause queue admissions so the visible frame gets the CPU.
     let _foreground = preview_queue::foreground_guard();
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(move || {
         fits_preview::get_fits_preview(&file_path)
             // Clone is required for Tauri IPC serialization — the Arc benefit
             // is primarily in the batch path where results stay internal.
             .map(|arc| (*arc).clone())
     })
     .await
-    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 /// Replace pending prefetch work with the window around the selected frame
@@ -164,7 +173,7 @@ pub fn find_master_match(
 }
 
 #[tauri::command]
-pub fn import_masters(
+pub async fn import_masters(
     root_folder: String,
     files: Vec<String>,
     master_type: String,
@@ -178,7 +187,10 @@ pub fn import_masters(
         (Some(w), Some(h)) => Some(format!("{}x{}", w, h)),
         _ => None,
     };
-    masters::import_masters(&root_folder, &files, &master_type, ccd_temp, binning, &resolution, exposure)
+    blocking(move || {
+        masters::import_masters(&root_folder, &files, &master_type, ccd_temp, binning, &resolution, exposure)
+    })
+    .await
 }
 
 // ─── Analyzer Commands ──────────────────────────────────────────────────────
@@ -189,11 +201,7 @@ pub async fn analyze_subs(
     window: tauri::Window,
 ) -> Result<HashMap<String, SubAnalysis>, String> {
     cancellation::reset_cancel("analyze");
-    tauri::async_runtime::spawn_blocking(move || {
-        analyzer::analyze_batch(&file_paths, Some(&window))
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))
+    blocking(move || Ok(analyzer::analyze_batch(&file_paths, Some(&window)))).await
 }
 
 #[tauri::command]
@@ -203,14 +211,13 @@ pub async fn analyze_stars_detail(
     // Foreground: pause queue admissions so the visible frame's overlay
     // analysis doesn't finish last behind a batch of prefetch jobs.
     let _foreground = preview_queue::foreground_guard();
-    tauri::async_runtime::spawn_blocking(move || {
+    blocking(move || {
         analyzer::stars_detail_cached(&file_path)
             // Clone is required for Tauri IPC serialization — the Arc benefit
             // is in the cache/prefetch path where results stay internal.
             .map(|arc| (*arc).clone())
     })
     .await
-    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 // ─── Settings Commands ──────────────────────────────────────────────────────
@@ -237,13 +244,13 @@ pub fn get_all_settings(app_handle: AppHandle) -> Result<serde_json::Value, Stri
 // ─── Cache Commands ─────────────────────────────────────────────────────────
 
 #[tauri::command]
-pub fn save_cache(root_folder: String, data: serde_json::Value) -> Result<(), String> {
-    cache::save_cache(&root_folder, data)
+pub async fn save_cache(root_folder: String, data: serde_json::Value) -> Result<(), String> {
+    blocking(move || cache::save_cache(&root_folder, data)).await
 }
 
 #[tauri::command]
-pub fn load_cache(root_folder: String) -> Result<serde_json::Value, String> {
-    cache::load_cache(&root_folder)
+pub async fn load_cache(root_folder: String) -> Result<serde_json::Value, String> {
+    blocking(move || cache::load_cache(&root_folder)).await
 }
 
 // ─── File Operation Commands ────────────────────────────────────────────────

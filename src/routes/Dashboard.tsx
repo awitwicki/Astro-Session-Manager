@@ -1,15 +1,20 @@
-import { useEffect, useState, useMemo } from 'react'
+import { lazy, Suspense, useEffect, useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FolderOpen, Clock, Image, Camera, Plus, LayoutGrid, List, EyeOff, ArrowUp, ArrowDown, HardDriveDownload } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import { useProjects } from '../hooks/useProjects'
 import { useAppStore } from '../store/appStore'
-import { AsiairImportDialog } from '../components/import/AsiairImportDialog'
 import { formatIntegrationTime, formatFileSize, formatTimeAgo } from '../lib/formatters'
 import { projectPath } from '../lib/constants'
 import { TopBarActions } from '../components/layout/TopBarSlot'
 import { countNights } from '../lib/projectNights'
 import { nextDashboardSort, sortProjects, type DashboardSort, type ProjectSortColumn } from '../lib/dashboardSort'
+
+// Only needed once the user opens the import; keeps its ephemeris and
+// timezone code out of the start-up chunk.
+const AsiairImportDialog = lazy(() =>
+  import('../components/import/AsiairImportDialog').then((m) => ({ default: m.AsiairImportDialog })),
+)
 
 const SORT_LABELS: Record<ProjectSortColumn, string> = {
   name: 'Name',
@@ -503,7 +508,11 @@ export function Dashboard() {
       )}
 
       {/* New Project Modal */}
-      {showAsiairImport && <AsiairImportDialog onClose={() => setShowAsiairImport(false)} />}
+      {showAsiairImport && (
+        <Suspense fallback={null}>
+          <AsiairImportDialog onClose={() => setShowAsiairImport(false)} />
+        </Suspense>
+      )}
 
       {showNewProject && (
         <div className="modal-overlay" onClick={() => setShowNewProject(false)}>

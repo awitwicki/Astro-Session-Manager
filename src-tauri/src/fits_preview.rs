@@ -140,13 +140,6 @@ pub fn evict_stale() {
     }
 }
 
-/// Return current cache usage in bytes and the configured limit.
-pub fn cache_stats() -> (usize, usize) {
-    let used = get_cache().read().unwrap().total_bytes;
-    let max = get_config().read().unwrap().max_bytes;
-    (used, max)
-}
-
 /// Encode a ProcessedImage as JPEG in memory and return base64 string.
 ///
 /// Uses rustafits' own encoder (pure-Rust libjpeg-turbo with SIMD paths)

@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
+use std::sync::LazyLock;
 
 use regex::Regex;
 
@@ -14,11 +15,12 @@ fn parse_xisf_xml(xml: &str) -> HashMap<String, serde_json::Value> {
     let mut result: HashMap<String, serde_json::Value> = HashMap::new();
 
     // Extract FITSKeyword elements: <FITSKeyword name="..." value="..." comment="..." />
-    let fits_keyword_re =
+    static FITS_KEYWORD_RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"<FITSKeyword\s+name="([^"]+)"\s+value="([^"]*)"\s*(?:comment="[^"]*")?\s*/>"#)
-            .expect("Invalid regex");
+            .expect("Invalid regex")
+    });
 
-    for cap in fits_keyword_re.captures_iter(xml) {
+    for cap in FITS_KEYWORD_RE.captures_iter(xml) {
         let name = cap[1].trim().to_string();
         let raw_value = cap[2].trim().to_string();
 
@@ -49,8 +51,9 @@ fn parse_xisf_xml(xml: &str) -> HashMap<String, serde_json::Value> {
     }
 
     // Extract geometry from Image element: <Image geometry="width:height:channels" ...>
-    let image_geom_re = Regex::new(r#"geometry="(\d+):(\d+):?(\d+)?""#).expect("Invalid regex");
-    if let Some(cap) = image_geom_re.captures(xml) {
+    static IMAGE_GEOM_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"geometry="(\d+):(\d+):?(\d+)?""#).expect("Invalid regex"));
+    if let Some(cap) = IMAGE_GEOM_RE.captures(xml) {
         if let Ok(w) = cap[1].parse::<i64>() {
             result.insert("NAXIS1".to_string(), serde_json::json!(w));
         }
@@ -65,8 +68,9 @@ fn parse_xisf_xml(xml: &str) -> HashMap<String, serde_json::Value> {
     }
 
     // Extract sampleFormat: <Image ... sampleFormat="Float32" ...>
-    let sample_format_re = Regex::new(r#"sampleFormat="([^"]+)""#).expect("Invalid regex");
-    if let Some(cap) = sample_format_re.captures(xml) {
+    static SAMPLE_FORMAT_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"sampleFormat="([^"]+)""#).expect("Invalid regex"));
+    if let Some(cap) = SAMPLE_FORMAT_RE.captures(xml) {
         let bitpix = match &cap[1] {
             "UInt8" => 8,
             "UInt16" => 16,

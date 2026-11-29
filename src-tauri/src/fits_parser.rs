@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
+use rayon::prelude::*;
+
 use crate::types::FitsHeader;
 
 const BLOCK_SIZE: usize = 2880;
@@ -267,11 +269,11 @@ pub fn read_image_header(file_path: &str) -> Result<FitsHeader, String> {
     }
 }
 
-/// Batch read FITS/XISF headers from multiple files sequentially
+/// Batch read FITS/XISF headers from multiple files in parallel, in input order.
 /// Returns Vec<Option<FitsHeader>> - None for files that fail to parse
 pub fn batch_read_fits_headers(file_paths: &[String]) -> Vec<Option<FitsHeader>> {
     file_paths
-        .iter()
+        .par_iter()
         .map(|fp| read_image_header(fp).ok())
         .collect()
 }
